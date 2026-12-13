@@ -169,13 +169,18 @@ export function Results({
                 </div>
                 <div className="meal-grid">
                   {meals.map((meal) => (
-                    <article key={meal.id} className="meal card">
+                    <article key={meal.id} className="meal card" data-testid="recipe-card">
                       <div className="meal-top">
                         <p className="meal-slot">{meal.slotLabel}</p>
                         <button type="button" className="text-btn no-print" onClick={() => onSwap(meal.id)}>
                           Swap meal
                         </button>
                       </div>
+                      <p className="meal-meta">
+                        {meal.flavor}
+                        {meal.minutes ? ` · ${meal.minutes} min` : ""}
+                        {meal.easy ? " · easy" : ""}
+                      </p>
                       <h3>{meal.title}</h3>
                       <ul className="macro-pills">
                         <li>
@@ -192,13 +197,29 @@ export function Results({
                         </li>
                       </ul>
                       <ul className="ingredient-list">
-                        {meal.ingredients.map((ingredient) => (
-                          <li key={ingredient.id}>
-                            <span>{ingredient.name}</span>
-                            <span>{formatMealAmount(ingredient)}</span>
-                          </li>
-                        ))}
+                        {meal.ingredients
+                          .filter((ingredient) => ingredient.role !== "pantry")
+                          .map((ingredient) => (
+                            <li key={ingredient.id}>
+                              <span>{ingredient.name}</span>
+                              <span>{formatMealAmount(ingredient)}</span>
+                            </li>
+                          ))}
                       </ul>
+                      <p className="pantry-line">
+                        Pantry basics:{" "}
+                        {meal.ingredients
+                          .filter((ingredient) => ingredient.role === "pantry")
+                          .map((ingredient) => ingredient.name.toLowerCase())
+                          .join(", ") || "salt and pepper"}
+                      </p>
+                      {meal.steps?.length ? (
+                        <ol className="recipe-steps">
+                          {meal.steps.map((step) => (
+                            <li key={step}>{step}</li>
+                          ))}
+                        </ol>
+                      ) : null}
                       {meal.note && <p className="meal-note">{meal.note}</p>}
                       <p className="meal-cost">est. {formatMoney(meal.cost)}</p>
                     </article>
@@ -211,8 +232,8 @@ export function Results({
           <section className="card prep" id="prep">
             <h2>Batch prep</h2>
             <p className="lede">
-              Cook each food once, then portion the grams on the cards. Season as you go: lemon-pepper, garlic-herb,
-              chili-lime, paprika, ginger-sesame, or cumin, matching the meal name. Salt and pepper are assumed.
+              Each card has the steps for that recipe. Cook repeated foods in one batch, then portion the grams on the card.
+              Seasoning stays in the pantry basics, shared across the week.
             </p>
             <ol className="steps">
               {plan.batchSteps.map((batchStep) => (
@@ -240,6 +261,9 @@ export function Results({
                   <h3>{SECTION_LABELS[section]}</h3>
                   <span>est. {formatMoney(subtotal)}</span>
                 </div>
+                {section === "basics" && (
+                  <p className="fine-print">The same short list for every recipe. Buy once, then skip what you already own.</p>
+                )}
                 <ul className="shop-list">
                   {items.map((item) => (
                     <ShopRow key={item.id} item={item} checked={checked.includes(item.id)} onCheck={onCheck} />

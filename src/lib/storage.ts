@@ -34,7 +34,7 @@ export function loadState(): SavedState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedState>;
     if (!parsed || typeof parsed !== "object" || !parsed.answers) return null;
-    const step = typeof parsed.step === "number" && parsed.step >= 0 && parsed.step <= 5 ? parsed.step : 0;
+    const step = typeof parsed.step === "number" && parsed.step >= 0 && parsed.step <= 6 ? parsed.step : 0;
     return {
       answers: { ...defaultAnswers(), ...parsed.answers },
       step,

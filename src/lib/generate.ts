@@ -1,8 +1,14 @@
 import { CARB_COOK, fillAmount, PROTEIN_COOK } from "../data/cooking";
 import { getIngredient, mustGet } from "../data/ingredients";
+import {
+  allRecipes,
+  cuisineLabel,
+  cuisineMatches,
+  recipeSteps,
+  type Recipe,
+} from "../data/recipes";
 import { purchasePhrase } from "./format";
 import type {
-  Allergy,
   Answers,
   BatchStep,
   CookTime,
@@ -25,15 +31,6 @@ const SLOT_LABELS: Record<number, string[]> = {
   5: ["Breakfast", "Morning snack", "Lunch", "Afternoon snack", "Dinner"],
   6: ["Breakfast", "Snack", "Lunch", "Snack", "Dinner", "Evening snack"],
 };
-
-const FLAVORS: { name: string; tag?: Allergy }[] = [
-  { name: "Lemon-pepper" },
-  { name: "Garlic-herb" },
-  { name: "Chili-lime" },
-  { name: "Smoky paprika" },
-  { name: "Ginger-sesame", tag: "sesame" },
-  { name: "Cumin-lime" },
-];
 
 const GOAL_SPLIT: Record<Goal, { p: number; c: number; f: number }> = {
   cut: { p: 0.4, c: 0.3, f: 0.3 },
@@ -178,10 +175,6 @@ function unitPrice(id: string, overrides: Record<string, number>): number {
   const override = overrides[id];
   if (typeof override === "number" && Number.isFinite(override) && override >= 0) return override;
   return mustGet(id).pricePer100g;
-}
-
-function spiceCost(mealCount: number): number {
-  return Math.round((0.85 + mealCount * 0.04) * 100) / 100;
 }
 
 function roundMoney(amount: number): number {
@@ -337,13 +330,6 @@ function lineFrom(
   };
 }
 
-function flavorsFor(answers: Answers): string[] {
-  const tokens = avoidTokens(answers.avoidText);
-  const skipSesame = answers.allergies.includes("sesame") || tokens.some((token) => token.includes("sesame"));
-  const names = FLAVORS.filter((flavor) => !(flavor.tag === "sesame" && skipSesame)).map((flavor) => flavor.name);
-  return names.length ? names : ["Seasoned"];
-}
-
 function fatChoice(answers: Answers): Ingredient | null {
   const tokens = avoidTokens(answers.avoidText);
   for (const id of ["olive-oil", "avocado"]) {
@@ -353,32 +339,93 @@ function fatChoice(answers: Answers): Ingredient | null {
   return null;
 }
 
-interface MealDraft {
+const ACCENT_IDS = { soy: "soy-sauce", chili: "chili-flakes", italian: "italian-seasoning" } as const;
+
+function pantrySpecs(recipe: Recipe, answers: Answers): { id: string; grams: number }[] {
+  const tokens = avoidTokens(answers.avoidText);
+  const specs = [
+    { id: "salt", grams: 2 },
+    { id: "black-pepper", grams: 1 },
+    { id: "garlic-powder", grams: 2 },
+  ];
+  if (answers.spiceLevel === "everyday" && recipe.accent) {
+    const grams = recipe.accent === "soy" ? 8 : recipe.accent === "chili" ? 1 : 1.5;
+    specs.push({ id: ACCENT_IDS[recipe.accent], grams });
+  }
+  return specs.filter((spec) => {
+    const ingredient = getIngredient(spec.id);
+    return ingredient ? !isBlocked(ingredient, answers) && !matchesAvoid(ingredient, tokens) : false;
+  });
+}
+
+function seasonPhrase(lines: MealIngredient[]): string {
+  const ids = new Set(lines.map((line) => line.id));
+  const parts: string[] = [];
+  if (ids.has("salt")) parts.push("salt");
+  if (ids.has("black-pepper")) parts.push("pepper");
+  if (ids.has("garlic-powder")) parts.push("garlic powder");
+  if (ids.has("soy-sauce")) parts.push("a small splash of soy sauce");
+  if (ids.has("chili-flakes")) parts.push("a pinch of chili flakes");
+  if (ids.has("italian-seasoning")) parts.push("Italian seasoning");
+  return parts.length ? parts.join(", ") : "salt and pepper if you use them";
+}
+
+export function fittingRecipes(answers: Answers, pantry: ResolvedPantry): Recipe[] {
+  return allRecipes().filter((recipe) => {
+    if (!pantry.proteins.some((item) => item.id === recipe.proteinId)) return false;
+    if (answers.easy && !recipe.easy) return false;
+    if (!cuisineMatches(recipe, answers.cuisines)) return false;
+    const carbs = recipe.flexCarb ? pantry.carbs : pantry.carbs.filter((item) => item.id === recipe.carbId);
+    const vegetables = recipe.flexVeg ? pantry.vegetables : pantry.vegetables.filter((item) => item.id === recipe.vegetableId);
+    return carbs.length > 0 && vegetables.length > 0;
+  });
+}
+
+function sideOptions(recipe: Recipe, pantry: ResolvedPantry): { carbs: Ingredient[]; vegetables: Ingredient[] } {
+  return {
+    carbs: recipe.flexCarb ? pantry.carbs : pantry.carbs.filter((item) => item.id === recipe.carbId),
+    vegetables: recipe.flexVeg ? pantry.vegetables : pantry.vegetables.filter((item) => item.id === recipe.vegetableId),
+  };
+}
+
+function cheapestSide(options: Ingredient[], overrides: Record<string, number>, kind: "carb" | "vegetable"): Ingredient {
+  return [...options].sort((a, b) => {
+    const cost = kind === "carb" ? carbScore(a, overrides) - carbScore(b, overrides) : unitPrice(a.id, overrides) - unitPrice(b.id, overrides);
+    return cost || a.id.localeCompare(b.id);
+  })[0];
+}
+
+interface RecipeDraft {
+  recipe: Recipe;
+  carb: Ingredient;
+  vegetable: Ingredient;
   day: number;
   mealIndex: number;
   mealsPerDay: number;
   variant: number;
-  flavor: string;
-  protein: Ingredient;
-  carb: Ingredient;
-  vegetable: Ingredient;
   oil: Ingredient | null;
   targets: MacroTargets;
+  answers: Answers;
   overrides: Record<string, number>;
 }
 
-function makeMeal(draft: MealDraft): Meal {
-  const portions = solvePortions(draft.protein, draft.carb, draft.vegetable, draft.oil, draft.targets);
+function makeRecipeMeal(draft: RecipeDraft): Meal {
+  const protein = mustGet(draft.recipe.proteinId);
+  const pantryLines = pantrySpecs(draft.recipe, draft.answers).map((spec) =>
+    lineFrom(mustGet(spec.id), spec.grams, "pantry", draft.overrides),
+  );
+  const pantryKcal = pantryLines.reduce((sum, line) => sum + line.kcal, 0);
+  const portions = solvePortions(protein, draft.carb, draft.vegetable, draft.oil, {
+    ...draft.targets,
+    kcal: Math.max(280, draft.targets.kcal - pantryKcal),
+  });
   const ingredients: MealIngredient[] = [
-    lineFrom(draft.protein, portions.protein, "protein", draft.overrides),
+    lineFrom(protein, portions.protein, "protein", draft.overrides),
     lineFrom(draft.vegetable, portions.vegetable, "vegetable", draft.overrides),
   ];
-  if (portions.carb >= 8) {
-    ingredients.push(lineFrom(draft.carb, portions.carb, "carb", draft.overrides));
-  }
-  if (draft.oil && portions.fat >= 1) {
-    ingredients.push(lineFrom(draft.oil, portions.fat, "fat", draft.overrides));
-  }
+  if (portions.carb >= 8) ingredients.push(lineFrom(draft.carb, portions.carb, "carb", draft.overrides));
+  if (draft.oil && portions.fat >= 1) ingredients.push(lineFrom(draft.oil, portions.fat, "fat", draft.overrides));
+  ingredients.push(...pantryLines);
 
   const totals = ingredients.reduce(
     (sum, item) => ({
@@ -390,28 +437,29 @@ function makeMeal(draft: MealDraft): Meal {
     }),
     { kcal: 0, protein: 0, carbs: 0, fat: 0, cost: 0 },
   );
-
-  const carbBit = portions.carb >= 20 ? ` with ${draft.carb.shortName}` : "";
-  const notes: string[] = [];
-  if (!draft.oil) {
-    notes.push("Added fat is left off because oil and avocado are on your avoid list. Carbs cover the calories.");
-  } else if (portions.fat < 1 && draft.protein.fat >= 8) {
-    notes.push("The protein already covers the fat, so there's no extra oil.");
-  }
-  if (portions.carb < 20 && (draft.protein.id === "lentils" || draft.protein.id === "chickpeas")) {
-    notes.push(`Most of the carbs here come from the ${draft.protein.shortName}.`);
-  }
-
   const slots = SLOT_LABELS[draft.mealsPerDay] ?? SLOT_LABELS[3];
+  const notes: string[] = [];
+  if (!draft.oil) notes.push("Added fat is left off because oil and avocado are on your avoid list.");
+  const steps = recipeSteps(draft.recipe, seasonPhrase(pantryLines)).map((step) =>
+    step
+      .replaceAll("{protein}", protein.shortName)
+      .replaceAll("{carb}", draft.carb.shortName)
+      .replaceAll("{veg}", draft.vegetable.shortName),
+  );
 
   return {
     id: `d${draft.day}-m${draft.mealIndex}`,
     day: draft.day,
     mealIndex: draft.mealIndex,
     slotLabel: slots[draft.mealIndex] ?? `Meal ${draft.mealIndex + 1}`,
-    title: `${draft.flavor} ${draft.protein.shortName}${carbBit} and ${draft.vegetable.shortName}`,
-    flavor: draft.flavor,
-    proteinId: draft.protein.id,
+    title: draft.recipe.name,
+    flavor: cuisineLabel(draft.recipe.cuisines),
+    recipeId: draft.recipe.id,
+    cuisines: draft.recipe.cuisines,
+    steps,
+    minutes: draft.recipe.minutes,
+    easy: draft.recipe.easy,
+    proteinId: protein.id,
     carbId: draft.carb.id,
     vegetableId: draft.vegetable.id,
     ingredients,
@@ -425,8 +473,43 @@ function makeMeal(draft: MealDraft): Meal {
   };
 }
 
+function chooseRecipe(fitting: Recipe[], pantry: ResolvedPantry, answers: Answers, index: number): Recipe {
+  const proteinId = pantry.proteins[index % pantry.proteins.length].id;
+  const preferCuisine = answers.cuisines.length ? answers.cuisines[index % answers.cuisines.length] : null;
+  const pool = fitting.filter((recipe) => recipe.proteinId === proteinId);
+  const list = pool.length ? pool : fitting;
+  const ranked = [...list].sort((a, b) => {
+    const score = (recipe: Recipe) => {
+      let value = recipe.proteinId === proteinId ? 5 : 0;
+      if (preferCuisine && cuisineMatches(recipe, [preferCuisine])) value += 3;
+      if (answers.cookTime === "quick" && recipe.easy) value += 2;
+      if (answers.spiceLevel === "minimal" && !recipe.accent) value += 1;
+      return value;
+    };
+    return score(b) - score(a) || a.id.localeCompare(b.id);
+  });
+  return ranked[index % ranked.length];
+}
+
+function sidesFor(
+  recipe: Recipe,
+  pantry: ResolvedPantry,
+  index: number,
+  mode: "variety" | "cheap",
+  overrides: Record<string, number>,
+): { carb: Ingredient; vegetable: Ingredient } {
+  const { carbs, vegetables } = sideOptions(recipe, pantry);
+  if (mode === "cheap") {
+    return { carb: cheapestSide(carbs, overrides, "carb"), vegetable: cheapestSide(vegetables, overrides, "vegetable") };
+  }
+  return {
+    carb: carbs.find((item) => item.id === recipe.carbId) ?? carbs[index % carbs.length],
+    vegetable: vegetables.find((item) => item.id === recipe.vegetableId) ?? vegetables[(index * 3 + 1) % vegetables.length],
+  };
+}
+
 function planFoodCost(meals: Meal[]): number {
-  return meals.reduce((sum, meal) => sum + meal.cost, 0) + spiceCost(meals.length);
+  return meals.reduce((sum, meal) => sum + meal.cost, 0);
 }
 
 function carbScore(ingredient: Ingredient, overrides: Record<string, number>): number {
@@ -434,135 +517,68 @@ function carbScore(ingredient: Ingredient, overrides: Record<string, number>): n
   return price / Math.max(ingredient.kcal, 1);
 }
 
-function cheapestRewrite(
-  meal: Meal,
-  proteins: Ingredient[],
-  carbs: Ingredient[],
-  vegetables: Ingredient[],
-  shared: Omit<MealDraft, "protein" | "carb" | "vegetable" | "flavor" | "variant"> & { flavor: string },
-): Meal {
-  const proteinById = new Map(proteins.map((item) => [item.id, item]));
-  const carbById = new Map(carbs.map((item) => [item.id, item]));
-  const vegById = new Map(vegetables.map((item) => [item.id, item]));
-  let protein = proteinById.get(meal.proteinId) ?? proteins[0];
-  let carb = carbById.get(meal.carbId) ?? carbs[0];
-  let vegetable = vegById.get(meal.vegetableId) ?? vegetables[0];
-  let best = meal;
-
-  const rebuild = (nextProtein: Ingredient, nextCarb: Ingredient, nextVeg: Ingredient): Meal =>
-    makeMeal({
-      ...shared,
-      flavor: meal.flavor,
-      variant: 0,
-      protein: nextProtein,
-      carb: nextCarb,
-      vegetable: nextVeg,
-    });
-
-  for (const candidate of proteins) {
-    const next = rebuild(candidate, carb, vegetable);
-    if (next.cost < best.cost - 0.005) {
-      best = next;
-      protein = candidate;
-    }
-  }
-  const carbOrder = [...carbs].sort(
-    (a, b) => carbScore(a, shared.overrides) - carbScore(b, shared.overrides) || a.id.localeCompare(b.id),
-  );
-  for (const candidate of carbOrder) {
-    const next = rebuild(protein, candidate, vegetable);
-    if (next.cost < best.cost - 0.005) {
-      best = next;
-      carb = candidate;
-    }
-  }
-  const vegOrder = [...vegetables].sort(
-    (a, b) => unitPrice(a.id, shared.overrides) - unitPrice(b.id, shared.overrides) || a.id.localeCompare(b.id),
-  );
-  for (const candidate of vegOrder) {
-    const next = rebuild(protein, carb, candidate);
-    if (next.cost < best.cost - 0.005) {
-      best = next;
-    }
-  }
-  return best;
-}
-
-function mealDraftShared(
-  meal: Meal,
+function recipeMeal(
+  recipe: Recipe,
+  meal: Pick<Meal, "day" | "mealIndex" | "variant">,
+  pantry: ResolvedPantry,
   answers: Answers,
   oil: Ingredient | null,
   targets: MacroTargets,
   overrides: Record<string, number>,
-): Omit<MealDraft, "protein" | "carb" | "vegetable" | "flavor" | "variant"> & { flavor: string } {
-  return {
+  mode: "variety" | "cheap",
+  index: number,
+): Meal {
+  const sides = sidesFor(recipe, pantry, index, mode, overrides);
+  return makeRecipeMeal({
+    recipe,
+    carb: sides.carb,
+    vegetable: sides.vegetable,
     day: meal.day,
     mealIndex: meal.mealIndex,
     mealsPerDay: answers.mealsPerDay,
-    flavor: meal.flavor,
+    variant: meal.variant,
     oil,
     targets,
+    answers,
     overrides,
-  };
+  });
 }
 
 function fitToBudget(
   meals: Meal[],
   answers: Answers,
   pantry: ResolvedPantry,
+  fitting: Recipe[],
   oil: Ingredient | null,
   targets: MacroTargets,
   overrides: Record<string, number>,
   budget: number,
 ): { meals: Meal[]; adjusted: boolean } {
   let working = meals.map((meal) => ({ ...meal, ingredients: meal.ingredients.map((item) => ({ ...item })) }));
-  const preferred = working.map((meal) => `${meal.proteinId}|${meal.carbId}|${meal.vegetableId}`);
-  if (planFoodCost(working) <= budget + 0.009) {
-    return { meals: working, adjusted: false };
-  }
+  const signature = (meal: Meal) => `${meal.recipeId}|${meal.carbId}|${meal.vegetableId}`;
+  const preferred = working.map(signature);
+  if (planFoodCost(working) <= budget + 0.009) return { meals: working, adjusted: false };
 
   for (let pass = 0; pass < 3; pass += 1) {
     if (planFoodCost(working) <= budget + 0.009) break;
     let changed = false;
-    const order = working
-      .map((_, index) => index)
-      .sort((a, b) => working[b].cost - working[a].cost || a - b);
+    const order = working.map((_, index) => index).sort((a, b) => working[b].cost - working[a].cost || a - b);
     for (const index of order) {
       if (planFoodCost(working) <= budget + 0.009) break;
-      const shared = mealDraftShared(working[index], answers, oil, targets, overrides);
-      const cheaper = cheapestRewrite(working[index], pantry.proteins, pantry.carbs, pantry.vegetables, shared);
-      if (cheaper.cost < working[index].cost - 0.01) {
-        working[index] = cheaper;
+      let best = working[index];
+      for (const recipe of fitting) {
+        const candidate = recipeMeal(recipe, { ...working[index], variant: 0 }, pantry, answers, oil, targets, overrides, "cheap", index);
+        if (candidate.cost < best.cost - 0.01) best = candidate;
+      }
+      if (best !== working[index] && best.cost < working[index].cost - 0.01) {
+        working[index] = best;
         changed = true;
       }
     }
     if (!changed) break;
   }
 
-  if (planFoodCost(working) > budget + 0.009) {
-    const probe = cheapestRewrite(
-      working[0],
-      pantry.proteins,
-      pantry.carbs,
-      pantry.vegetables,
-      mealDraftShared(working[0], answers, oil, targets, overrides),
-    );
-    const floored = working.map((meal) =>
-      makeMeal({
-        ...mealDraftShared(meal, answers, oil, targets, overrides),
-        variant: 0,
-        protein: mustGet(probe.proteinId),
-        carb: mustGet(probe.carbId),
-        vegetable: mustGet(probe.vegetableId),
-      }),
-    );
-    if (planFoodCost(floored) < planFoodCost(working) - 0.01) working = floored;
-  }
-
-  const adjusted = working.some(
-    (meal, index) => `${meal.proteinId}|${meal.carbId}|${meal.vegetableId}` !== preferred[index],
-  );
-  return { meals: working, adjusted };
+  return { meals: working, adjusted: working.some((meal, index) => signature(meal) !== preferred[index]) };
 }
 
 function buildShopping(meals: Meal[], overrides: Record<string, number>): ShoppingItem[] {
@@ -583,25 +599,17 @@ function buildShopping(meals: Meal[], overrides: Record<string, number>): Shoppi
           cost: ingredient.cost,
           pricePer100g: unitPrice(ingredient.id, overrides),
           edibleNote:
-            source.purchaseFactor < 0.98
-              ? `Meals list ${source.edibleForm} weight. Buy the dry amount shown.`
-              : "",
+            source.section === "basics"
+              ? "Shared by these recipes. Skip it if you already have it."
+              : source.purchaseFactor < 0.98
+                ? `Meals list ${source.edibleForm} weight. Buy the dry amount shown.`
+                : "",
         });
       }
     }
   }
 
-  const items = [...grouped.values()].sort((a, b) => a.name.localeCompare(b.name));
-  items.push({
-    id: "spice-kit",
-    name: "Salt, pepper, garlic, and dried spices",
-    section: "pantry",
-    purchaseGrams: 0,
-    cost: spiceCost(meals.length),
-    pricePer100g: 0,
-    edibleNote: "A rough estimate if you need to restock. Skip it when you already have them.",
-  });
-  return items;
+  return [...grouped.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function methodText(
@@ -711,7 +719,7 @@ function batchSteps(meals: Meal[], answers: Answers): { steps: BatchStep[]; acti
   steps.push({
     title: "Portion the containers",
     detail:
-      "Build one container per meal card. Add the listed grams of protein, starch, and vegetables, then the oil or avocado if that meal has it. A cheap kitchen scale makes this fast. Label the day and the meal.",
+      "Follow the steps on each recipe card. Cook repeated foods in one batch, then portion the grams listed for that meal. The oil goes on at the end so every container matches.",
   });
   steps.push({
     title: "Cool and store",
@@ -746,7 +754,7 @@ function assemblePlan(
       `Even the cheaper version of this plan is about ${over.toFixed(2)} dollars over the budget for these days. Raise the weekly budget, or prep fewer meals.`,
     );
   } else if (adjusted) {
-    warnings.push("Some meals shifted to cheaper proteins and staple sides so the estimated total stays inside your budget.");
+    warnings.push("Some meals shifted to cheaper recipes so the estimated total stays inside your budget.");
   }
   return {
     meals,
@@ -774,34 +782,41 @@ export function generatePlan(answers: Answers, overrides: Record<string, number>
     return { ok: false, reason: "Prep at least one meal." };
   }
 
+  const fitting = fittingRecipes(answers, resolved.pantry);
+  if (!fitting.length) {
+    return {
+      ok: false,
+      reason: answers.easy
+        ? "No easy recipes match those proteins and cuisines. Add another protein, or turn Easy off."
+        : "No recipes match those proteins, cuisines, and foods. Add another choice and try again.",
+    };
+  }
+
   const targets = macroTargets(answers.caloriesPerMeal, answers.goal);
   const oil = fatChoice(answers);
-  const flavors = flavorsFor(answers);
-  const { proteins, carbs, vegetables } = resolved.pantry;
   const meals: Meal[] = [];
   const total = answers.days * answers.mealsPerDay;
 
   for (let index = 0; index < total; index += 1) {
     const day = Math.floor(index / answers.mealsPerDay) + 1;
     const mealIndex = index % answers.mealsPerDay;
+    const recipe = chooseRecipe(fitting, resolved.pantry, answers, index);
     meals.push(
-      makeMeal({
-        day,
-        mealIndex,
-        mealsPerDay: answers.mealsPerDay,
-        variant: 0,
-        flavor: flavors[index % flavors.length],
-        protein: proteins[index % proteins.length],
-        carb: carbs[index % carbs.length],
-        vegetable: vegetables[(index * 3 + 1) % vegetables.length],
+      recipeMeal(
+        recipe,
+        { day, mealIndex, variant: 0 },
+        resolved.pantry,
+        answers,
         oil,
         targets,
         overrides,
-      }),
+        "variety",
+        index,
+      ),
     );
   }
 
-  const fitted = fitToBudget(meals, answers, resolved.pantry, oil, targets, overrides, budgetForPlan(answers));
+  const fitted = fitToBudget(meals, answers, resolved.pantry, fitting, oil, targets, overrides, budgetForPlan(answers));
   return {
     ok: true,
     plan: assemblePlan(fitted.meals, answers, overrides, resolved.pantry.dropped, fitted.adjusted, targets),
@@ -830,26 +845,9 @@ export function repricePlan(plan: Plan, overrides: Record<string, number>): Plan
       `With these price edits, the estimate is about ${over.toFixed(2)} dollars over the budget for this prep. Rebuild the plan to swap in cheaper foods.`,
     );
   } else if (plan.adjustedForBudget) {
-    warnings.push("Some meals shifted to cheaper proteins and staple sides so the estimated total stays inside your budget.");
+    warnings.push("Some meals shifted to cheaper recipes so the estimated total stays inside your budget.");
   }
   return { ...plan, meals, shopping, estimatedCost, withinBudget, warnings };
-}
-
-function comboList(pantry: ResolvedPantry): { protein: Ingredient; carb: Ingredient; vegetable: Ingredient; key: string }[] {
-  const combos: { protein: Ingredient; carb: Ingredient; vegetable: Ingredient; key: string }[] = [];
-  for (const protein of pantry.proteins) {
-    for (const carb of pantry.carbs) {
-      for (const vegetable of pantry.vegetables) {
-        combos.push({
-          protein,
-          carb,
-          vegetable,
-          key: `${protein.id}|${carb.id}|${vegetable.id}`,
-        });
-      }
-    }
-  }
-  return combos;
 }
 
 export function swapMeal(plan: Plan, mealId: string, answers: Answers, overrides: Record<string, number> = {}): PlanResult {
@@ -857,33 +855,31 @@ export function swapMeal(plan: Plan, mealId: string, answers: Answers, overrides
   if (!resolved.ok) return resolved;
   const index = plan.meals.findIndex((meal) => meal.id === mealId);
   if (index < 0) return { ok: false, reason: "That meal isn't on this plan." };
-  const combos = comboList(resolved.pantry);
-  if (combos.length < 2) return { ok: true, plan, changed: false };
+  const fitting = fittingRecipes(answers, resolved.pantry).sort((a, b) => a.id.localeCompare(b.id));
+  if (fitting.length < 2) return { ok: true, plan, changed: false };
 
   const current = plan.meals[index];
-  const currentKey = `${current.proteinId}|${current.carbId}|${current.vegetableId}`;
-  const currentIndex = Math.max(0, combos.findIndex((combo) => combo.key === currentKey));
-  const next = combos[(currentIndex + 1) % combos.length];
+  const currentIndex = Math.max(0, fitting.findIndex((recipe) => recipe.id === current.recipeId));
+  let next = fitting[(currentIndex + 1) % fitting.length];
+  if (next.id === current.recipeId) next = fitting[(currentIndex + 2) % fitting.length];
   const targets = plan.targets;
   const oil = fatChoice(answers);
-  const replacement = makeMeal({
-    day: current.day,
-    mealIndex: current.mealIndex,
-    mealsPerDay: answers.mealsPerDay,
-    variant: current.variant + 1,
-    flavor: current.flavor,
-    protein: next.protein,
-    carb: next.carb,
-    vegetable: next.vegetable,
+  const replacement = recipeMeal(
+    next,
+    { day: current.day, mealIndex: current.mealIndex, variant: current.variant + 1 },
+    resolved.pantry,
+    answers,
     oil,
     targets,
     overrides,
-  });
+    "variety",
+    index,
+  );
   const meals = plan.meals.map((meal, mealIndex) => (mealIndex === index ? replacement : meal));
-  const stillAdjusted = plan.adjustedForBudget && replacement.proteinId === current.proteinId;
+  const stillAdjusted = plan.adjustedForBudget && replacement.recipeId === current.recipeId;
   return {
     ok: true,
-    changed: true,
+    changed: replacement.recipeId !== current.recipeId,
     plan: assemblePlan(meals, answers, overrides, resolved.pantry.dropped, stillAdjusted, targets),
   };
 }

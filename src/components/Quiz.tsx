@@ -17,13 +17,17 @@ import {
   type Answers,
   type BudgetPreset,
   type CookTime,
+  type CuisineId,
   type Goal,
   type Restriction,
+  type SpiceLevel,
 } from "../types";
+import { CUISINE_OPTIONS } from "../data/recipes";
 
 const STEP_META = [
   { title: "Budget", hint: "What a week should cost" },
   { title: "Proteins", hint: "The foods you want" },
+  { title: "Cuisine", hint: "The styles you want" },
   { title: "Calories", hint: "How full each meal is" },
   { title: "Days", hint: "How long this prep lasts" },
   { title: "Plate", hint: "Carbs, veg, and skip list" },
@@ -129,7 +133,7 @@ export function Quiz({ answers, step, error, hasPlan, onChange, onStep, onFinish
           </button>
         ))}
       </nav>
-      <section className="card quiz-card" data-testid={step === 0 ? "budget-step" : `step-${step}`}>
+      <section className="card quiz-card" data-testid={step === 0 ? "budget-step" : step === 2 ? "cuisine-step" : `step-${step}`}>
         <div
           className="progress"
           role="progressbar"
@@ -147,10 +151,11 @@ export function Quiz({ answers, step, error, hasPlan, onChange, onStep, onFinish
         <div className="step-panel" key={step}>
           {step === 0 && <BudgetStep answers={answers} onChange={patch} headingRef={headingRef} />}
           {step === 1 && <ProteinStep answers={answers} onChange={patch} headingRef={headingRef} />}
-          {step === 2 && <CalorieStep answers={answers} onChange={patch} headingRef={headingRef} />}
-          {step === 3 && <DaysStep answers={answers} onChange={patch} headingRef={headingRef} />}
-          {step === 4 && <FoodsStep answers={answers} onChange={patch} headingRef={headingRef} />}
-          {step === 5 && <KitchenStep answers={answers} onChange={patch} headingRef={headingRef} />}
+          {step === 2 && <CuisineStep answers={answers} onChange={patch} headingRef={headingRef} />}
+          {step === 3 && <CalorieStep answers={answers} onChange={patch} headingRef={headingRef} />}
+          {step === 4 && <DaysStep answers={answers} onChange={patch} headingRef={headingRef} />}
+          {step === 5 && <FoodsStep answers={answers} onChange={patch} headingRef={headingRef} />}
+          {step === 6 && <KitchenStep answers={answers} onChange={patch} headingRef={headingRef} />}
         </div>
         {(showError || error) && (
           <p className="banner warn" role="alert">
@@ -190,6 +195,10 @@ function validateStep(step: number, answers: Answers): { ok: boolean; message?: 
     return { ok: true };
   }
   if (step === 2) {
+    if (!answers.cuisines.length) return { ok: false, message: "Pick at least one cuisine so the recipes have a direction." };
+    return { ok: true };
+  }
+  if (step === 3) {
     if (answers.caloriesPerMeal < CALORIE_MIN || answers.caloriesPerMeal > CALORIE_MAX) {
       return { ok: false, message: "Set each meal between 300 and 1,200 calories." };
     }
@@ -198,11 +207,11 @@ function validateStep(step: number, answers: Answers): { ok: boolean; message?: 
     }
     return { ok: true };
   }
-  if (step === 3) {
+  if (step === 4) {
     if (answers.days < DAY_MIN || answers.days > DAY_MAX) return { ok: false, message: "Prep for 1 to 14 days." };
     return { ok: true };
   }
-  if (step === 4) {
+  if (step === 5) {
     const resolved = resolvePantry(answers);
     if (!resolved.ok) return { ok: false, message: resolved.reason };
     if (resolved.pantry.dropped.length) {
@@ -359,6 +368,62 @@ function ProteinStep({
         selected={answers.proteins}
         onToggle={(id) => onChange({ proteins: toggle(answers.proteins, id) })}
       />
+    </>
+  );
+}
+
+function CuisineStep({
+  answers,
+  onChange,
+  headingRef,
+}: {
+  answers: Answers;
+  onChange: (partial: Partial<Answers>) => void;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
+  const spiceOptions: { id: SpiceLevel; title: string; detail: string }[] = [
+    { id: "minimal", title: "Minimal", detail: "Salt, pepper, garlic powder, and oil" },
+    { id: "everyday", title: "A few bottles", detail: "Also soy, chili flakes, or Italian seasoning when a recipe uses one" },
+  ];
+  return (
+    <>
+      <h1 ref={headingRef} tabIndex={-1}>
+        What kind of cooking do you want this week?
+      </h1>
+      <p className="lede">
+        Pick every style that sounds good. Recipes stay simple: a short shared pantry, not a different spice jar for every meal.
+      </p>
+      <ChipGroup
+        label="Cuisines"
+        options={CUISINE_OPTIONS}
+        selected={answers.cuisines}
+        onToggle={(id) => onChange({ cuisines: toggle(answers.cuisines, id as CuisineId) })}
+      />
+      <h2 className="subhead">How much effort?</h2>
+      <button
+        type="button"
+        className={answers.easy ? "choice on easy-toggle" : "choice easy-toggle"}
+        aria-pressed={answers.easy}
+        onClick={() => onChange({ easy: !answers.easy })}
+      >
+        <span className="choice-title">Easy / minimal effort</span>
+        <span className="choice-detail">Few steps. One pan, a sheet pan, or a rice cooker.</span>
+      </button>
+      <h2 className="subhead">Max spices</h2>
+      <div className="choice-row spices">
+        {spiceOptions.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            className={answers.spiceLevel === option.id ? "choice on" : "choice"}
+            aria-pressed={answers.spiceLevel === option.id}
+            onClick={() => onChange({ spiceLevel: option.id })}
+          >
+            <span className="choice-title">{option.title}</span>
+            <span className="choice-detail">{option.detail}</span>
+          </button>
+        ))}
+      </div>
     </>
   );
 }

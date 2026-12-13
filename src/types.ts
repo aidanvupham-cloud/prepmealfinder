@@ -12,9 +12,25 @@ export type StoreSection =
   | "plant"
   | "frozen"
   | "grains"
-  | "pantry";
+  | "pantry"
+  | "basics";
 
-export type FoodKind = "protein" | "carb" | "vegetable" | "fat";
+export type FoodKind = "protein" | "carb" | "vegetable" | "fat" | "pantry";
+
+export type CuisineId =
+  | "asian"
+  | "chinese"
+  | "japanese"
+  | "korean"
+  | "thai"
+  | "mexican"
+  | "italian"
+  | "mediterranean"
+  | "american";
+
+export type SpiceLevel = "minimal" | "everyday";
+
+export type RecipeAccent = "soy" | "chili" | "italian";
 
 export type Restriction = "vegetarian" | "vegan" | "gluten-free" | "dairy-free";
 
@@ -73,6 +89,11 @@ export interface Answers {
   budgetPreset: BudgetPreset;
   weeklyBudget: number;
   proteins: string[];
+  cuisines: CuisineId[];
+  /** Few steps: one pan, a sheet pan, or a rice cooker. */
+  easy: boolean;
+  /** Minimal keeps sauces off the list. Everyday adds one shared accent bottle when a recipe uses it. */
+  spiceLevel: SpiceLevel;
   caloriesPerMeal: number;
   mealsPerDay: number;
   days: number;
@@ -116,6 +137,11 @@ export interface Meal {
   slotLabel: string;
   title: string;
   flavor: string;
+  recipeId: string;
+  cuisines: CuisineId[];
+  steps: string[];
+  minutes: number;
+  easy: boolean;
   proteinId: string;
   carbId: string;
   vegetableId: string;
@@ -183,9 +209,10 @@ export const DAY_MIN = 1;
 export const DAY_MAX = 14;
 export const MEAL_MIN = 1;
 export const MEAL_MAX = 6;
-export const STEP_COUNT = 6;
+export const STEP_COUNT = 7;
 
 export const SECTION_LABELS: Record<StoreSection, string> = {
+  basics: "Pantry basics",
   produce: "Produce",
   meat: "Meat",
   seafood: "Seafood",
@@ -197,6 +224,7 @@ export const SECTION_LABELS: Record<StoreSection, string> = {
 };
 
 export const SECTION_ORDER: StoreSection[] = [
+  "basics",
   "produce",
   "meat",
   "seafood",
@@ -218,6 +246,9 @@ export function defaultAnswers(): Answers {
     budgetPreset: "moderate",
     weeklyBudget: 80,
     proteins: [],
+    cuisines: [],
+    easy: false,
+    spiceLevel: "minimal",
     caloriesPerMeal: 500,
     mealsPerDay: 3,
     days: 5,

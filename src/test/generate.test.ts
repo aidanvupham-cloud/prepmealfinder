@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getIngredient } from "../data/ingredients";
+import { allRecipes } from "../data/recipes";
 import {
   answersKey,
   avoidTokens,
@@ -219,8 +220,12 @@ describe("generatePlan", () => {
       expect(line?.purchaseGrams).toBeCloseTo(total.grams, 5);
       expect(line?.cost).toBeCloseTo(total.cost, 5);
     }
-    const spice = built.shopping.find((item) => item.id === "spice-kit");
-    expect(spice?.section).toBe("pantry");
+    const saltLines = built.shopping.filter((item) => item.id === "salt");
+    expect(saltLines).toHaveLength(1);
+    expect(saltLines[0]?.section).toBe("basics");
+    const pepperLines = built.shopping.filter((item) => item.id === "black-pepper");
+    expect(pepperLines).toHaveLength(1);
+    expect(built.shopping.some((item) => item.id === "soy-sauce")).toBe(false);
     const shoppingCost = built.shopping.reduce((sum, item) => sum + item.cost, 0);
     expect(built.estimatedCost).toBeCloseTo(shoppingCost, 2);
     expect(built.batchSteps.length).toBeGreaterThan(2);
@@ -299,6 +304,86 @@ describe("generatePlan", () => {
     if (!line || !chicken) return;
     expect(line.kcal).toBeCloseTo((chicken.kcal * line.grams) / 100, 5);
     expect(line.protein).toBeCloseTo((chicken.protein * line.grams) / 100, 5);
+  });
+});
+
+describe("recipes", () => {
+  it("has a broad library and selects recipes that match cuisine, protein, and easy mode", () => {
+    expect(allRecipes().length).toBeGreaterThanOrEqual(30);
+    const cuisines = ["asian", "chinese", "japanese", "korean", "thai", "mexican", "italian", "mediterranean", "american"] as const;
+    for (const cuisine of cuisines) {
+      expect(allRecipes().some((recipe) => recipe.cuisines.includes(cuisine))).toBe(true);
+    }
+
+    const italian = planOf({
+      proteins: ["chicken-breast"],
+      cuisines: ["italian"],
+      carbs: ["pasta", "jasmine-rice"],
+      vegetables: ["broccoli", "tomato"],
+      days: 2,
+      mealsPerDay: 2,
+      weeklyBudget: 150,
+    });
+    expect(italian.meals.every((meal) => meal.cuisines.includes("italian"))).toBe(true);
+    expect(italian.meals.every((meal) => meal.steps.length >= 3)).toBe(true);
+    expect(italian.meals.every((meal) => meal.recipeId.length > 0)).toBe(true);
+
+    const easy = planOf({
+      proteins: ["salmon", "shrimp"],
+      cuisines: ["japanese", "thai"],
+      easy: true,
+      carbs: ["jasmine-rice"],
+      vegetables: ["broccoli"],
+      days: 2,
+      mealsPerDay: 2,
+      weeklyBudget: 150,
+    });
+    expect(easy.meals.every((meal) => meal.easy)).toBe(true);
+    expect(easy.meals.every((meal) => meal.proteinId === "salmon" || meal.proteinId === "shrimp")).toBe(true);
+  });
+
+  it("keeps excluded foods out of recipes and dedupes pantry basics", () => {
+    const allergic = planOf({
+      proteins: ["shrimp", "salmon"],
+      cuisines: ["japanese", "thai"],
+      carbs: ["jasmine-rice"],
+      vegetables: ["broccoli", "cucumber"],
+      allergies: ["shellfish"],
+      days: 2,
+      mealsPerDay: 2,
+      weeklyBudget: 120,
+    });
+    expect(allergic.meals.every((meal) => meal.proteinId === "salmon")).toBe(true);
+    expect(allergic.meals.some((meal) => meal.ingredients.some((item) => item.id === "shrimp"))).toBe(false);
+
+    const minimal = planOf({
+      proteins: ["chicken-thigh"],
+      cuisines: ["korean"],
+      spiceLevel: "minimal",
+      carbs: ["jasmine-rice"],
+      vegetables: ["cabbage"],
+      days: 2,
+      mealsPerDay: 2,
+      weeklyBudget: 80,
+    });
+    const basics = minimal.shopping.filter((item) => item.section === "basics").map((item) => item.id);
+    expect(basics).toContain("salt");
+    expect(basics).toContain("garlic-powder");
+    expect(basics).not.toContain("soy-sauce");
+    expect(new Set(basics).size).toBe(basics.length);
+
+    const everyday = planOf({
+      proteins: ["chicken-thigh"],
+      cuisines: ["korean"],
+      spiceLevel: "everyday",
+      carbs: ["jasmine-rice"],
+      vegetables: ["cabbage"],
+      days: 1,
+      mealsPerDay: 1,
+      weeklyBudget: 40,
+    });
+    expect(everyday.shopping.filter((item) => item.id === "soy-sauce")).toHaveLength(1);
+    expect(everyday.meals[0].steps.some((step) => step.toLowerCase().includes("soy"))).toBe(true);
   });
 });
 

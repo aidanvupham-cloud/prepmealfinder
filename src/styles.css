@@ -681,9 +681,40 @@ p {
   border-top: 1px solid var(--line);
 }
 
-.meal-note {
+.meal-note,
+.pantry-line {
   margin-top: 8px;
   font-size: 0.92rem;
+}
+
+.meal-meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+.recipe-steps {
+  margin: 12px 0 0;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 6px;
+}
+
+.recipe-steps li {
+  color: var(--muted);
+}
+
+.easy-toggle {
+  width: 100%;
+  min-height: 0;
+  margin-bottom: 8px;
+}
+
+.choice-row.spices {
+  grid-template-columns: 1fr 1fr;
 }
 
 .meal-cost {
@@ -834,7 +865,8 @@ p {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .choice-row {
+  .choice-row,
+  .choice-row.spices {
     grid-template-columns: 1fr;
   }
 
