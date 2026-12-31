@@ -22,6 +22,8 @@ export interface Recipe {
   /** Used only when the spice setting is "everyday". Minimal plans skip this. */
   accent: RecipeAccent | null;
   method: CookMethod;
+  /** Optional recipe-specific seasonings per serving. Replaces the default pantry basics and is checked against allergies and foods to avoid. */
+  seasonings?: { id: string; grams: number }[];
   /** One original line so the card is specific to this dish. */
   lead: string;
   /** Requirement groups: at least one item from every group. Empty = no cooking. */

@@ -691,4 +691,51 @@ export const CURATED_RECIPES: CuratedRecipe[] = [
       "Refrigerate the filling and fill the tortillas just before eating.",
     ],
   }),
+  dish({
+    id: "vietnamese-pork-cabbage-soup",
+    name: "Vietnamese ground pork and cabbage soup with rice",
+    cuisines: ["asian"],
+    proteinId: "ground-pork",
+    carbId: "jasmine-rice",
+    vegetableId: "cabbage",
+    flexCarb: false,
+    flexVeg: false,
+    minutes: 45,
+    easy: true,
+    accent: null,
+    method: "onepot",
+    lead: "This light Vietnamese soup uses a clear broth, with a side of rice to make it a full meal.",
+    cookware: [["pot"]],
+    seasonings: [{
+      id: "garlic",
+      grams: 2.5,
+    }, {
+      id: "shallot",
+      grams: 8,
+    }, {
+      id: "chicken-bouillon",
+      grams: 1,
+    }, {
+      id: "fish-sauce",
+      grams: 2,
+    }, {
+      id: "green-onion",
+      grams: 7.5,
+    }, {
+      id: "cilantro",
+      grams: 2.5,
+    }, {
+      id: "black-pepper",
+      grams: 0.2,
+    }],
+    steps: [
+      "Prepare the {carb} first: simmer the dry rice from the shopping list in a pot with 1.5 times as much water by volume for about 15 minutes, then cover and rest for 10 minutes. Transfer the rice to a bowl and rinse the pot, or skip straight to the soup if you have cooked rice.",
+      "Warm the pot over medium heat with the listed oil, if any, or a splash of water. Cook the minced garlic and shallot for about 1 minute, then add the {protein}. Break it up and cook for 5–7 minutes, until no pink remains and it reaches 160°F.",
+      "Stir in the chicken bouillon and water, using about 2 cups of water per serving. Bring to a boil, then add the thinly sliced {veg} and simmer for 4–5 minutes, until soft.",
+      "Turn off the heat and stir in the fish sauce. To make the original 4-serving pot of soup, use 1/2 lb ground pork, 1/2 head of cabbage (about 1 lb), 1 tbsp oil, 3 garlic cloves, 1 shallot, 1 tsp chicken bouillon, 8 cups water, and 1–2 tsp fish sauce.",
+      "Top with chopped green onion and cilantro and a little black pepper. For the original pot, this is 2 green onions and a small handful of cilantro. Pack the soup separately and serve it alongside the rice.",
+    ],
+    sourceUrl: "https://www.instagram.com/reel/DfSb85hhtkQ/",
+    creator: "Noms by Nancy (@nomsbynancy)",
+  }),
 ];

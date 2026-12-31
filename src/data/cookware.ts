@@ -151,6 +151,7 @@ export const AIR_FRYER_PROTEINS = new Set([
 
 /** Proteins that can simmer in one pot. */
 export const ONE_POT_PROTEINS = new Set([
+  "ground-pork",
   "chicken-breast",
   "chicken-thigh",
   "ground-turkey",

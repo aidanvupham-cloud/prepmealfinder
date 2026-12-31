@@ -32,11 +32,11 @@ function answers(partial: Partial<Answers>): Answers {
 }
 
 describe("recipe library", () => {
-  it("has thousands of recipes, keeping the 43 hand-written ones as featured", () => {
+  it("has thousands of recipes, keeping the 44 hand-written ones as featured", () => {
     const all = allRecipes();
-    expect(curatedRecipes()).toHaveLength(43);
+    expect(curatedRecipes()).toHaveLength(44);
     expect(all.length).toBeGreaterThanOrEqual(10000);
-    expect(all.slice(0, 43).every((recipe) => recipe.featured)).toBe(true);
+    expect(all.slice(0, 44).every((recipe) => recipe.featured)).toBe(true);
   });
 
   it("has unique ids and unique names", () => {

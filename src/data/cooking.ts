@@ -64,6 +64,10 @@ export const PROTEIN_COOK: Record<string, CookNotes> = {
     minutes: 2,
     ready: "Drain {amount} of tuna. No cooking. Break it up and season when you portion.",
   },
+  "ground-pork": {
+    minutes: 10,
+    stovetop: "Brown {amount} of ground pork in a pot or pan over medium heat, breaking it up, until it reaches 160°F.",
+  },
   "pork-tenderloin": {
     minutes: 30,
     oven:

@@ -69,6 +69,8 @@ export interface CuratedRecipe {
   /** Optional shared sauce/seasoning, only added when the user allows "everyday" spices. */
   accent: RecipeAccent | null;
   method: CookMethod;
+  /** Optional recipe-specific seasonings per serving. Replaces the default pantry basics and is checked against allergies and foods to avoid. */
+  seasonings?: { id: string; grams: number }[];
   /** One original sentence shown as the first step. */
   lead: string;
   /**

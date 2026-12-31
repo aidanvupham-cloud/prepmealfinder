@@ -346,6 +346,12 @@ const ACCENT_IDS = { soy: "soy-sauce", chili: "chili-flakes", italian: "italian-
 
 function pantrySpecs(recipe: Recipe, answers: Answers): { id: string; grams: number }[] {
   const tokens = avoidTokens(answers.avoidText);
+  if (recipe.seasonings) {
+    return recipe.seasonings.filter((spec) => {
+      const ingredient = getIngredient(spec.id);
+      return ingredient ? !isBlocked(ingredient, answers) && !matchesAvoid(ingredient, tokens) : false;
+    });
+  }
   const specs = [
     { id: "salt", grams: 2 },
     { id: "black-pepper", grams: 1 },
@@ -379,6 +385,7 @@ export function matchingRecipes(answers: Answers, pantry: ResolvedPantry): Recip
     if (!pantry.proteins.some((item) => item.id === recipe.proteinId)) return false;
     if (answers.easy && !recipe.easy) return false;
     if (!cuisineMatches(recipe, answers.cuisines)) return false;
+    if (recipe.seasonings && pantrySpecs(recipe, answers).length !== recipe.seasonings.length) return false;
     const carbs = recipe.flexCarb ? pantry.carbs : pantry.carbs.filter((item) => item.id === recipe.carbId);
     const vegetables = recipe.flexVeg ? pantry.vegetables : pantry.vegetables.filter((item) => item.id === recipe.vegetableId);
     return carbs.length > 0 && vegetables.length > 0;

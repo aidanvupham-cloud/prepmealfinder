@@ -4,7 +4,7 @@ import { generatePlan } from "../lib/generate";
 import { defaultAnswers } from "../types";
 
 it("generates each new recipe with its cookware", () => {
-  for (const id of ["one-pot-lentil-potato-carrot-stew","microwave-savory-egg-sweet-potato","rice-cooker-thighs-green-beans","air-fryer-tofu-potato-cauliflower","no-cook-chickpea-cucumber-tortillas"]) {
+  for (const id of ["one-pot-lentil-potato-carrot-stew","microwave-savory-egg-sweet-potato","rice-cooker-thighs-green-beans","air-fryer-tofu-potato-cauliflower","no-cook-chickpea-cucumber-tortillas","vietnamese-pork-cabbage-soup"]) {
     const r = getRecipe(id)!;
     expect(r).toBeDefined();
     const result = generatePlan({
