@@ -23,6 +23,8 @@ import {
   type SpiceLevel,
 } from "../types";
 import { CUISINE_OPTIONS } from "../data/recipes";
+import { COOKWARE_OPTIONS } from "../data/cookware";
+import { cookwareSummary } from "../lib/generate";
 
 const STEP_META = [
   { title: "Budget", hint: "What a week should cost" },
@@ -31,7 +33,8 @@ const STEP_META = [
   { title: "Calories", hint: "How full each meal is" },
   { title: "Days", hint: "How long this prep lasts" },
   { title: "Plate", hint: "Carbs, veg, and skip list" },
-  { title: "Kitchen", hint: "Goal, time, and tools" },
+  { title: "Kitchen", hint: "Goal and cooking time" },
+  { title: "Cookware", hint: "What you can cook with" },
 ];
 
 const PROTEINS = ingredientsByKind("protein");
@@ -57,13 +60,7 @@ const ALLERGIES: { id: Allergy; label: string }[] = [
   { id: "sesame", label: "Sesame" },
 ];
 
-const EQUIPMENT = [
-  { id: "stovetop", label: "Stovetop" },
-  { id: "oven", label: "Oven" },
-  { id: "microwave", label: "Microwave" },
-  { id: "air-fryer", label: "Air fryer" },
-  { id: "instant-pot", label: "Instant Pot" },
-];
+const EQUIPMENT = COOKWARE_OPTIONS;
 
 interface QuizProps {
   answers: Answers;
@@ -156,6 +153,7 @@ export function Quiz({ answers, step, error, hasPlan, onChange, onStep, onFinish
           {step === 4 && <DaysStep answers={answers} onChange={patch} headingRef={headingRef} />}
           {step === 5 && <FoodsStep answers={answers} onChange={patch} headingRef={headingRef} />}
           {step === 6 && <KitchenStep answers={answers} onChange={patch} headingRef={headingRef} />}
+          {step === 7 && <CookwareStep answers={answers} onChange={patch} headingRef={headingRef} />}
         </div>
         {(showError || error) && (
           <p className="banner warn" role="alert">
@@ -680,13 +678,51 @@ function KitchenStep({
           </button>
         ))}
       </div>
-      <h2 className="subhead">What can you cook with?</h2>
-      <ChipGroup
-        label="Equipment"
-        options={EQUIPMENT}
-        selected={answers.equipment}
-        onToggle={(id) => onChange({ equipment: toggle(answers.equipment, id) })}
-      />
+    </>
+  );
+}
+
+function CookwareStep({
+  answers,
+  onChange,
+  headingRef,
+}: {
+  answers: Answers;
+  onChange: (partial: Partial<Answers>) => void;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
+  const summary = cookwareSummary(answers);
+  return (
+    <>
+      <h1 ref={headingRef} tabIndex={-1}>
+        What cookware do you have?
+      </h1>
+      <p className="lede">
+        Pick everything you can cook with. We only show recipes you can actually make, and no-cook meals are always
+        included. A small kitchen is fine: a pan, a pot, and a microwave already unlock thousands of meals.
+      </p>
+      <div className="choice-row cookware-grid" role="group" aria-label="Cookware">
+        {EQUIPMENT.map((item) => {
+          const on = answers.equipment.includes(item.id);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={on ? "choice on" : "choice"}
+              aria-pressed={on}
+              data-testid={`cookware-${item.id}`}
+              onClick={() => onChange({ equipment: toggle(answers.equipment, item.id) })}
+            >
+              <span className="choice-title">{item.label}</span>
+              <span className="choice-detail">{item.detail}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="fine-print" data-testid="cookware-summary" role="status">
+        {answers.equipment.length === 0 ? "Nothing selected, so you'll only get no-cook meals. " : ""}
+        {summary.message}
+      </p>
     </>
   );
 }

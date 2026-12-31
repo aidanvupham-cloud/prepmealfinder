@@ -1015,3 +1015,14 @@ p {
     display: block;
   }
 }
+
+.cookware-grid {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+
+.meal-cookware,
+.meal-credit {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}

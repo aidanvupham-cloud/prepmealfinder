@@ -1,3 +1,4 @@
+import { normalizeCookware } from "../data/cookware";
 import { defaultAnswers, type Phase, type Plan, type SavedState, type ThemeChoice } from "../types";
 
 const KEY = "aidan-meal-prep-v1";
@@ -34,9 +35,13 @@ export function loadState(): SavedState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedState>;
     if (!parsed || typeof parsed !== "object" || !parsed.answers) return null;
-    const step = typeof parsed.step === "number" && parsed.step >= 0 && parsed.step <= 6 ? parsed.step : 0;
+    const step = typeof parsed.step === "number" && parsed.step >= 0 && parsed.step <= 7 ? parsed.step : 0;
     return {
-      answers: { ...defaultAnswers(), ...parsed.answers },
+      answers: {
+        ...defaultAnswers(),
+        ...parsed.answers,
+        equipment: normalizeCookware(parsed.answers.equipment ?? defaultAnswers().equipment),
+      },
       step,
       phase: isPhase(parsed.phase) ? parsed.phase : "quiz",
       plan: looksLikePlan(parsed.plan) ? parsed.plan : null,

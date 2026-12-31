@@ -8,6 +8,9 @@ import {
   type Recipe,
 } from "../data/recipes";
 import { purchasePhrase } from "./format";
+import { describeCookware, meetsCookware, normalizeCookware } from "../data/cookware";
+import { inferCookware } from "../data/generator";
+import { recipeFitsCookware } from "../data/recipes";
 import type {
   Answers,
   BatchStep,
@@ -370,7 +373,8 @@ function seasonPhrase(lines: MealIngredient[]): string {
   return parts.length ? parts.join(", ") : "salt and pepper if you use them";
 }
 
-export function fittingRecipes(answers: Answers, pantry: ResolvedPantry): Recipe[] {
+/** Recipes that match the chosen foods, cuisine, and easy mode, before cookware. */
+export function matchingRecipes(answers: Answers, pantry: ResolvedPantry): Recipe[] {
   return allRecipes().filter((recipe) => {
     if (!pantry.proteins.some((item) => item.id === recipe.proteinId)) return false;
     if (answers.easy && !recipe.easy) return false;
@@ -381,10 +385,63 @@ export function fittingRecipes(answers: Answers, pantry: ResolvedPantry): Recipe
   });
 }
 
-function sideOptions(recipe: Recipe, pantry: ResolvedPantry): { carbs: Ingredient[]; vegetables: Ingredient[] } {
+export function ownedCookware(answers: Answers): string[] {
+  return normalizeCookware(answers.equipment);
+}
+
+/** Recipes that match the answers and can be made with the cookware the user has. */
+export function fittingRecipes(answers: Answers, pantry: ResolvedPantry): Recipe[] {
+  const owned = ownedCookware(answers);
+  return matchingRecipes(answers, pantry).filter((recipe) => {
+    if (!recipeFitsCookware(recipe, owned)) return false;
+    const sides = sideOptions(recipe, pantry, owned);
+    return sides.carbs.length > 0 && sides.vegetables.length > 0;
+  });
+}
+
+export const FEW_RECIPES = 12;
+
+/** How many recipes the current answers unlock, for the cookware step. */
+export function cookwareSummary(answers: Answers): { matching: number; fitting: number; message: string } {
+  const owned = ownedCookware(answers);
+  const resolved = resolvePantry(answers);
+  if (!resolved.ok) {
+    const fitting = allRecipes().filter((recipe) => recipeFitsCookware(recipe, owned)).length;
+    return {
+      matching: allRecipes().length,
+      fitting,
+      message: `Your cookware can make ${fitting.toLocaleString("en-US")} of the ${allRecipes().length.toLocaleString("en-US")} recipes in the library.`,
+    };
+  }
+  const matching = matchingRecipes(answers, resolved.pantry);
+  const fitting = matching.filter((recipe) => recipeFitsCookware(recipe, owned)).length;
+  let message = `${fitting.toLocaleString("en-US")} recipe${fitting === 1 ? "" : "s"} fit your foods and cookware.`;
+  if (fitting === 0) {
+    message += " Try adding a pan, a pot, or a microwave, or pick more foods.";
+  } else if (fitting < FEW_RECIPES) {
+    message += " That's only a few, so meals may repeat. Adding a pot, microwave, or rice cooker opens up more.";
+  }
+  return { matching: matching.length, fitting, message };
+}
+
+/**
+ * Sides a recipe can use. A flexible recipe may swap in another chosen carb or
+ * vegetable, but only if the recipe cooked with that swap still fits the
+ * user's cookware (for example, swapping potatoes for rice needs a way to cook rice).
+ */
+function sideOptions(
+  recipe: Recipe,
+  pantry: ResolvedPantry,
+  owned: readonly string[],
+): { carbs: Ingredient[]; vegetables: Ingredient[] } {
+  const carbPool = recipe.flexCarb ? pantry.carbs : pantry.carbs.filter((item) => item.id === recipe.carbId);
+  const vegPool = recipe.flexVeg ? pantry.vegetables : pantry.vegetables.filter((item) => item.id === recipe.vegetableId);
+  const fits = (carbId: string, vegId: string) =>
+    (carbId === recipe.carbId && vegId === recipe.vegetableId) ||
+    meetsCookware(inferCookware(recipe.method, recipe.proteinId, carbId, vegId), owned);
   return {
-    carbs: recipe.flexCarb ? pantry.carbs : pantry.carbs.filter((item) => item.id === recipe.carbId),
-    vegetables: recipe.flexVeg ? pantry.vegetables : pantry.vegetables.filter((item) => item.id === recipe.vegetableId),
+    carbs: carbPool.filter((carb) => vegPool.some((veg) => fits(carb.id, veg.id))),
+    vegetables: vegPool.filter((veg) => carbPool.some((carb) => fits(carb.id, veg.id))),
   };
 }
 
@@ -470,6 +527,10 @@ function makeRecipeMeal(draft: RecipeDraft): Meal {
     cost: totals.cost,
     variant: draft.variant,
     note: notes.length ? notes.join(" ") : undefined,
+    cookware: describeCookware(draft.recipe.cookware),
+    featured: draft.recipe.featured,
+    sourceUrl: draft.recipe.sourceUrl,
+    creator: draft.recipe.creator,
   };
 }
 
@@ -481,6 +542,7 @@ function chooseRecipe(fitting: Recipe[], pantry: ResolvedPantry, answers: Answer
   const ranked = [...list].sort((a, b) => {
     const score = (recipe: Recipe) => {
       let value = recipe.proteinId === proteinId ? 5 : 0;
+      if (recipe.featured) value += 4;
       if (preferCuisine && cuisineMatches(recipe, [preferCuisine])) value += 3;
       if (answers.cookTime === "quick" && recipe.easy) value += 2;
       if (answers.spiceLevel === "minimal" && !recipe.accent) value += 1;
@@ -497,15 +559,39 @@ function sidesFor(
   index: number,
   mode: "variety" | "cheap",
   overrides: Record<string, number>,
+  answers: Answers,
 ): { carb: Ingredient; vegetable: Ingredient } {
-  const { carbs, vegetables } = sideOptions(recipe, pantry);
+  const { carbs, vegetables } = sideOptions(recipe, pantry, ownedCookware(answers));
+  const owned = ownedCookware(answers);
+  const pairOk = (carb: Ingredient, veg: Ingredient) =>
+    (carb.id === recipe.carbId && veg.id === recipe.vegetableId) ||
+    meetsCookware(inferCookware(recipe.method, recipe.proteinId, carb.id, veg.id), owned);
+  let carb: Ingredient;
+  let vegetable: Ingredient;
   if (mode === "cheap") {
-    return { carb: cheapestSide(carbs, overrides, "carb"), vegetable: cheapestSide(vegetables, overrides, "vegetable") };
+    carb = cheapestSide(carbs, overrides, "carb");
+    vegetable = cheapestSide(vegetables, overrides, "vegetable");
+  } else {
+    carb = carbs.find((item) => item.id === recipe.carbId) ?? carbs[index % carbs.length];
+    vegetable = vegetables.find((item) => item.id === recipe.vegetableId) ?? vegetables[(index * 3 + 1) % vegetables.length];
   }
-  return {
-    carb: carbs.find((item) => item.id === recipe.carbId) ?? carbs[index % carbs.length],
-    vegetable: vegetables.find((item) => item.id === recipe.vegetableId) ?? vegetables[(index * 3 + 1) % vegetables.length],
-  };
+  if (!pairOk(carb, vegetable)) {
+    const pairs: { carb: Ingredient; vegetable: Ingredient }[] = [];
+    for (const c of carbs) for (const v of vegetables) if (pairOk(c, v)) pairs.push({ carb: c, vegetable: v });
+    if (pairs.length) {
+      if (mode === "cheap") {
+        pairs.sort(
+          (a, b) =>
+            carbScore(a.carb, overrides) + unitPrice(a.vegetable.id, overrides) - (carbScore(b.carb, overrides) + unitPrice(b.vegetable.id, overrides)) ||
+            a.carb.id.localeCompare(b.carb.id) ||
+            a.vegetable.id.localeCompare(b.vegetable.id),
+        );
+        return pairs[0];
+      }
+      return pairs[index % pairs.length];
+    }
+  }
+  return { carb, vegetable };
 }
 
 function planFoodCost(meals: Meal[]): number {
@@ -528,7 +614,7 @@ function recipeMeal(
   mode: "variety" | "cheap",
   index: number,
 ): Meal {
-  const sides = sidesFor(recipe, pantry, index, mode, overrides);
+  const sides = sidesFor(recipe, pantry, index, mode, overrides, answers);
   return makeRecipeMeal({
     recipe,
     carb: sides.carb,
@@ -620,23 +706,27 @@ function methodText(
   name: string,
 ): string {
   if (!notes) return `Cook ${amount} of ${name}, then season it to match the meal names.`;
-  const has = (id: string) => equipment.includes(id);
+  const owned = normalizeCookware(equipment);
+  const has = (id: string) => owned.includes(id as never);
   const ranked =
     cookTime === "quick"
       ? [
           { needs: undefined, text: notes.ready },
           { needs: "microwave", text: notes.microwave },
-          { needs: "stovetop", text: notes.stovetop },
+          { needs: "skillet", text: notes.stovetop },
+          { needs: "pot", text: notes.stovetop },
           { needs: "air-fryer", text: notes.airFryer },
-          { needs: "instant-pot", text: notes.instantPot },
+          { needs: "slow-cooker", text: notes.instantPot },
           { needs: "oven", text: notes.oven },
         ]
       : [
           { needs: "oven", text: notes.oven },
-          { needs: "stovetop", text: notes.stovetop },
+          { needs: "skillet", text: notes.stovetop },
+          { needs: "pot", text: notes.stovetop },
           { needs: "air-fryer", text: notes.airFryer },
-          { needs: "instant-pot", text: notes.instantPot },
+          { needs: "slow-cooker", text: notes.instantPot },
           { needs: "microwave", text: notes.microwave },
+          { needs: "rice-cooker", text: notes.instantPot },
           { needs: undefined, text: notes.ready },
         ];
   for (const option of ranked) {
@@ -644,9 +734,13 @@ function methodText(
     if (option.needs && !has(option.needs)) continue;
     return fillAmount(option.text, amount, name);
   }
-  const fallback = notes.stovetop || notes.oven || notes.microwave || notes.ready || notes.airFryer;
+  if (notes.ready) return fillAmount(notes.ready, amount, name);
+  if (owned.includes("rice-cooker") && notes.stovetop && /rice|quinoa/.test(name)) {
+    return `Rinse and cook ${amount} of ${name} in the rice cooker with its usual water, then season it to match the meal names.`;
+  }
+  const fallback = notes.microwave || notes.stovetop || notes.oven || notes.airFryer;
   if (!fallback) return `Cook ${amount} of ${name}, then season it.`;
-  return `${fillAmount(fallback, amount, name)} Use whichever tool you actually have.`;
+  return `${fillAmount(fallback, amount, name)} Use whichever tool you have.`;
 }
 
 function batchSteps(meals: Meal[], answers: Answers): { steps: BatchStep[]; activeMinutes: number } {
@@ -692,7 +786,8 @@ function batchSteps(meals: Meal[], answers: Answers): { steps: BatchStep[]; acti
 
   if (vegTotals.size) {
     const sentences: string[] = [];
-    const oven = answers.equipment.includes("oven") && answers.cookTime !== "quick";
+    const owned = normalizeCookware(answers.equipment);
+    const oven = owned.includes("oven") && answers.cookTime !== "quick";
     for (const [id, grams] of vegTotals) {
       const ingredient = mustGet(id);
       const amount = purchasePhrase(ingredient, grams);
@@ -702,8 +797,12 @@ function batchSteps(meals: Meal[], answers: Answers): { steps: BatchStep[]; acti
         sentences.push(
           `Toss ${amount} of ${ingredient.shortName} with salt and pepper and roast at 425°F until the edges brown, about 12–20 minutes.`,
         );
-      } else if (answers.equipment.includes("microwave") && answers.cookTime === "quick") {
+      } else if (owned.includes("microwave") && (answers.cookTime === "quick" || !owned.includes("skillet"))) {
         sentences.push(`Microwave ${amount} of ${ingredient.shortName} in a covered bowl with a spoon of water until tender, 3–5 minutes.`);
+      } else if (!owned.includes("skillet") && owned.includes("air-fryer")) {
+        sentences.push(`Air-fry ${amount} of ${ingredient.shortName} with salt and pepper at 375°F until tender, about 8–12 minutes.`);
+      } else if (!owned.includes("skillet") && owned.includes("pot")) {
+        sentences.push(`Steam or simmer ${amount} of ${ingredient.shortName} in a covered pot until tender, about 5–8 minutes.`);
       } else {
         sentences.push(
           `Cook ${amount} of ${ingredient.shortName} in a hot skillet with a splash of water and a lid until tender, about 5–8 minutes.`,
@@ -738,6 +837,7 @@ function assemblePlan(
   dropped: string[],
   adjusted: boolean,
   targets: MacroTargets,
+  libraryNote?: string,
 ): Plan {
   const shopping = buildShopping(meals, overrides);
   const estimatedCost = roundMoney(shopping.reduce((sum, item) => sum + item.cost, 0));
@@ -748,6 +848,7 @@ function assemblePlan(
   if (dropped.length) {
     warnings.push(`Left out ${dropped.join(", ")} because of your restrictions, allergies, or avoid list.`);
   }
+  if (libraryNote) warnings.push(libraryNote);
   if (!withinBudget) {
     const over = roundMoney(estimatedCost - budget);
     warnings.push(
@@ -784,6 +885,14 @@ export function generatePlan(answers: Answers, overrides: Record<string, number>
 
   const fitting = fittingRecipes(answers, resolved.pantry);
   if (!fitting.length) {
+    const beforeCookware = matchingRecipes(answers, resolved.pantry);
+    if (beforeCookware.length) {
+      const needed = [...new Set(beforeCookware.map((recipe) => describeCookware(recipe.cookware)))].slice(0, 3);
+      return {
+        ok: false,
+        reason: `Your cookware can't make any of the ${beforeCookware.length.toLocaleString("en-US")} recipes that match these foods. Those recipes need things like ${needed.join("; ")}. Add a piece of cookware, or pick foods that work without it, like tuna, bread, or cucumber.`,
+      };
+    }
     return {
       ok: false,
       reason: answers.easy
@@ -817,9 +926,13 @@ export function generatePlan(answers: Answers, overrides: Record<string, number>
   }
 
   const fitted = fitToBudget(meals, answers, resolved.pantry, fitting, oil, targets, overrides, budgetForPlan(answers));
+  const note =
+    fitting.length < FEW_RECIPES
+      ? `Only ${fitting.length} recipe${fitting.length === 1 ? "" : "s"} fit your foods and cookware, so some meals may repeat. Adding cookware like a pot, microwave, or rice cooker, or picking more foods, opens up more variety.`
+      : undefined;
   return {
     ok: true,
-    plan: assemblePlan(fitted.meals, answers, overrides, resolved.pantry.dropped, fitted.adjusted, targets),
+    plan: assemblePlan(fitted.meals, answers, overrides, resolved.pantry.dropped, fitted.adjusted, targets, note),
   };
 }
 

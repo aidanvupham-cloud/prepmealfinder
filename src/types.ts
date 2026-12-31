@@ -104,6 +104,7 @@ export interface Answers {
   avoidText: string;
   goal: Goal;
   cookTime: CookTime;
+  /** Cookware ids from src/data/cookware.ts. No-cook recipes are always allowed. */
   equipment: string[];
 }
 
@@ -151,6 +152,10 @@ export interface Meal {
   carbs: number;
   fat: number;
   cost: number;
+  cookware?: string;
+  featured?: boolean;
+  sourceUrl?: string;
+  creator?: string;
   /** How many times this slot has been swapped. */
   variant: number;
   note?: string;
@@ -209,7 +214,7 @@ export const DAY_MIN = 1;
 export const DAY_MAX = 14;
 export const MEAL_MIN = 1;
 export const MEAL_MAX = 6;
-export const STEP_COUNT = 7;
+export const STEP_COUNT = 8;
 
 export const SECTION_LABELS: Record<StoreSection, string> = {
   basics: "Pantry basics",
@@ -259,6 +264,6 @@ export function defaultAnswers(): Answers {
     avoidText: "",
     goal: "maintain",
     cookTime: "standard",
-    equipment: ["stovetop", "oven", "microwave"],
+    equipment: ["skillet", "pot", "microwave"],
   };
 }

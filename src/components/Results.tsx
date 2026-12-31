@@ -220,6 +220,24 @@ export function Results({
                           ))}
                         </ol>
                       ) : null}
+                      {meal.cookware && (
+                        <p className="meal-cookware">
+                          Cookware: {meal.cookware}
+                          {meal.featured ? " · featured recipe" : ""}
+                        </p>
+                      )}
+                      {(meal.creator || meal.sourceUrl) && (
+                        <p className="meal-credit">
+                          Adapted from{" "}
+                          {meal.sourceUrl ? (
+                            <a href={meal.sourceUrl} target="_blank" rel="noopener noreferrer">
+                              {meal.creator ?? "the original"}
+                            </a>
+                          ) : (
+                            meal.creator
+                          )}
+                        </p>
+                      )}
                       {meal.note && <p className="meal-note">{meal.note}</p>}
                       <p className="meal-cost">est. {formatMoney(meal.cost)}</p>
                     </article>
